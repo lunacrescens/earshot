@@ -1,4 +1,4 @@
-import type { PublicState } from "./now-playing";
+import type { PublicState, SpotifyView } from "./now-playing";
 
 /** Safe in HTML and XML, in text and in quoted attributes. */
 export function escape(text: string): string {
@@ -68,6 +68,7 @@ export function overlayHtml(history: number): string {
 export interface SetupView {
   origin: string;
   devices: { id: number; name: string; lastSeen: number | null }[];
+  spotify: SpotifyView;
   newDevice?: { name: string; token: string };
   message?: string;
 }
@@ -124,7 +125,30 @@ ${
 }
 ${rows ? `<table><tr><th>Name</th><th>Last sent a song</th><th></th></tr>${rows}</table>` : "<p>No computers yet.</p>"}
 <form method="post" action="/setup/devices"><p><label>Computer name<br><input name="name" maxlength="60" required></label></p><button>Add computer</button></form>
+<h2>Spotify</h2>
+${spotifySection(view)}
 <h2>Embed</h2>
 <p><code>${escape(`<script src="${view.origin}/widget.js" defer></script>`)}</code><br><code>${escape("<now-playing></now-playing>")}</code></p>`,
   );
+}
+
+function spotifySection({ spotify, origin }: SetupView): string {
+  const connect = (label: string) =>
+    `<form method="post" action="/setup/spotify/connect"><button>${label}</button></form>`;
+  if (spotify.state === "unconfigured") {
+    return `<p>Optional. Shows what you play on your phone or speakers, even with every computer off.</p>
+<p>To turn it on, create an app in the Spotify Developer Dashboard with this redirect URI:<br>
+<code>${escape(origin)}/setup/spotify/callback</code></p>
+<p>Then set the <code>SPOTIFY_CLIENT_ID</code> and <code>SPOTIFY_CLIENT_SECRET</code> secrets.</p>`;
+  }
+  if (spotify.state === "off") return `<p>Not connected.</p>${connect("Connect Spotify")}`;
+  if (spotify.state === "reconnect") {
+    return `<p class="note warn">Spotify ended the connection. It does this six months after you connect.</p>${connect("Reconnect Spotify")}`;
+  }
+  const ends = new Date(spotify.authorizedAt!);
+  ends.setUTCMonth(ends.getUTCMonth() + 6);
+  return `<p>Connected. You will need to reconnect around ${ends.toISOString().slice(0, 10)}, because Spotify's permission lasts six months.</p>
+${spotify.problem ? `<p class="note warn">${escape(spotify.problem)}</p>` : ""}
+${connect("Reconnect Spotify")}
+<form method="post" action="/setup/spotify/disconnect"><button class="quiet">Disconnect</button></form>`;
 }

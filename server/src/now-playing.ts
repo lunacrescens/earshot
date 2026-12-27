@@ -1,7 +1,17 @@
 import { DurableObject } from "cloudflare:workers";
 import {
+  authorizeUrl,
+  currentlyPlaying,
+  requestToken,
+  type Credentials,
+  type Fetch,
+  type PlaybackResult,
+} from "./spotify";
+import {
   cleanText,
+  isCounted,
   isSmallJpeg,
+  MAX_ART_BYTES,
   parseUpdate,
   sameSong,
   sha256,
@@ -19,6 +29,12 @@ const ART_GRACE = 10 * 60_000;
 /** Two sources reporting one song within this time are one play. */
 const SAME_PLAY_WINDOW = 90_000;
 const MAX_SOCKETS = 2000;
+
+const SPOTIFY = "spotify";
+const POLL_PLAYING = 20_000;
+const POLL_IDLE = 60_000;
+/** Spotify is only believed once a song has run this long, like the agent. */
+const ANNOUNCE_AFTER = 5_000;
 
 export interface PublicTrack {
   title: string;
@@ -80,12 +96,41 @@ type HistoryRow = {
   sources: string;
 };
 
+/** What is remembered about the Spotify connection. */
+interface Spotify {
+  /** Null once Spotify has ended the authorization. */
+  refreshToken: string | null;
+  accessToken: string;
+  accessExpires: number;
+  authorizedAt: number;
+  nextPoll: number;
+  lastPoll: number;
+  problem: string | null;
+  play: SpotifyPlay | null;
+}
+
+interface SpotifyPlay {
+  id: string;
+  playId: string;
+  progressMs: number;
+  listenedMs: number;
+  imageUrl: string | null;
+  art: string | null;
+}
+
+export interface SpotifyView {
+  state: "unconfigured" | "off" | "ok" | "reconnect";
+  authorizedAt: number | null;
+  problem: string | null;
+}
+
 const UNAUTHORIZED: Reply = { status: 401, body: { error: "unknown device token" } };
 
 export class NowPlaying extends DurableObject<Env> {
   /** Replaced in tests. */
   clock = () => Date.now();
-  protected sql: SqlStorage;
+  http: Fetch = (url, init) => fetch(url, init);
+  private sql: SqlStorage;
   private lastSent = "";
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -147,6 +192,7 @@ export class NowPlaying extends DurableObject<Env> {
     const update = parseUpdate(body);
     if (!update) return { status: 400, body: { error: "invalid update" } };
     const hidden = !this.apply(source, update);
+    if (update.state !== "playing") this.recheckSpotify(update.track);
     await this.changed();
     return {
       status: 200,
@@ -209,7 +255,7 @@ export class NowPlaying extends DurableObject<Env> {
       .toArray();
     const playing = rows
       .filter((row) => ending(row, now) === null)
-      .sort((a, b) => b.playing_since - a.playing_since)[0];
+      .sort((a, b) => b.playing_since - a.playing_since || Number(a.source === SPOTIFY) - Number(b.source === SPOTIFY))[0];
     const last = rows
       .filter((row) => ending(row, now) !== null)
       .sort((a, b) => ending(b, now)! - ending(a, now)!)[0];
@@ -293,10 +339,190 @@ export class NowPlaying extends DurableObject<Env> {
     await this.changed();
   }
 
+  // --- Spotify ---------------------------------------------------------------
+
+  spotifyView(): SpotifyView {
+    const spotify = this.spotify();
+    const state = !this.credentials() ? "unconfigured"
+      : !spotify ? "off"
+      : spotify.refreshToken ? "ok"
+      : "reconnect";
+    return { state, authorizedAt: spotify?.authorizedAt ?? null, problem: spotify?.problem ?? null };
+  }
+
+  /** Returns the address to send the browser to, or null if not configured. */
+  spotifyConnect(redirectUri: string): string | null {
+    const credentials = this.credentials();
+    if (!credentials) return null;
+    const state = crypto.randomUUID();
+    this.set("spotify_login", { state, redirectUri, expires: this.clock() + 10 * 60_000 });
+    return authorizeUrl(credentials.clientId, redirectUri, state);
+  }
+
+  /** Finishes the sign-in. Returns an error message, or null when it worked. */
+  async spotifyCallback(code: string, state: string): Promise<string | null> {
+    const credentials = this.credentials();
+    const login = this.get<{ state: string; redirectUri: string; expires: number }>("spotify_login");
+    this.set("spotify_login", null);
+    if (!credentials || !code || !login || login.state !== state || login.expires < this.clock()) {
+      return "This sign-in has expired. Please try again.";
+    }
+    const result = await requestToken(this.http, credentials, {
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: login.redirectUri,
+    });
+    if (!result.ok) return result.message;
+    if (!result.refreshToken) return "Spotify did not grant lasting access.";
+    const now = this.clock();
+    this.set(SPOTIFY, {
+      refreshToken: result.refreshToken,
+      accessToken: result.accessToken,
+      accessExpires: now + result.expiresIn * 1000,
+      authorizedAt: now,
+      nextPoll: now,
+      lastPoll: now,
+      problem: null,
+      play: null,
+    } satisfies Spotify);
+    await this.plan();
+    return null;
+  }
+
+  async spotifyDisconnect(): Promise<void> {
+    this.set(SPOTIFY, null);
+    this.stopSpotify();
+    await this.changed();
+  }
+
+  /** One poll. Never throws, so a failure cannot make the alarm retry at once. */
+  private async pollSpotify(spotify: Spotify): Promise<void> {
+    const result = await this.askSpotify(spotify);
+    // Someone may have disconnected while Spotify was answering.
+    if (this.spotify()?.authorizedAt !== spotify.authorizedAt) return;
+    const now = this.clock();
+    spotify.problem = null;
+    spotify.nextPoll = now + POLL_IDLE;
+
+    if (result.kind === "wait") {
+      // The song on display runs into its own timeout if this takes long.
+      spotify.problem = result.message;
+      spotify.nextPoll = now + result.ms;
+    } else if (result.kind === "unauthorized") {
+      spotify.refreshToken = null;
+      spotify.accessToken = "";
+      spotify.play = null;
+      this.stopSpotify();
+    } else if (result.kind === "idle") {
+      spotify.play = null;
+      this.stopSpotify();
+    } else if (result.progressMs < ANNOUNCE_AFTER) {
+      spotify.nextPoll = now + ANNOUNCE_AFTER - result.progressMs;
+    } else {
+      const play = followPlay(spotify, result, now);
+      if (play.imageUrl !== result.imageUrl || (play.art && !this.hasArt(play.art))) {
+        play.imageUrl = result.imageUrl;
+        play.art = await this.fetchCover(result.imageUrl);
+      }
+      spotify.play = play;
+      const update = parseUpdate({
+        state: "playing",
+        playId: play.playId,
+        counted: isCounted(play.listenedMs, result.track.durationMs),
+        positionMs: result.progressMs,
+        art: play.art,
+        track: result.track,
+      });
+      if (update) this.apply(SPOTIFY, update);
+      const left = (result.track.durationMs ?? Infinity) - result.progressMs;
+      spotify.nextPoll = now + Math.min(POLL_PLAYING, Math.max(1000, left + 1000));
+    }
+    spotify.lastPoll = now;
+    this.set(SPOTIFY, spotify);
+  }
+
+  /** Asks with a fresh access token, renewing it when needed. */
+  private async askSpotify(spotify: Spotify): Promise<PlaybackResult> {
+    const credentials = this.credentials();
+    if (!credentials) return { kind: "wait", ms: 3_600_000, message: "The Spotify secrets are missing" };
+    for (const attempt of [1, 2]) {
+      if (attempt === 2 || spotify.accessExpires < this.clock() + 60_000) {
+        const token = await requestToken(this.http, credentials, {
+          grant_type: "refresh_token",
+          refresh_token: spotify.refreshToken!,
+        });
+        // An expired authorization never comes back, so it is not retried.
+        if (!token.ok) {
+          return token.expired
+            ? { kind: "unauthorized" }
+            : { kind: "wait", ms: 300_000, message: token.message };
+        }
+        spotify.accessToken = token.accessToken;
+        spotify.accessExpires = this.clock() + token.expiresIn * 1000;
+        // Spotify may rotate the token. Its six months keep counting from the sign-in.
+        spotify.refreshToken = token.refreshToken ?? spotify.refreshToken;
+      }
+      const result = await currentlyPlaying(this.http, spotify.accessToken);
+      if (result.kind !== "unauthorized") return result;
+    }
+    return { kind: "unauthorized" };
+  }
+
+  private async fetchCover(url: string | null): Promise<string | null> {
+    if (!url) return null;
+    try {
+      const response = await this.http(url, { signal: AbortSignal.timeout(10_000) });
+      if (!response.ok || Number(response.headers.get("content-length") ?? 0) > MAX_ART_BYTES) return null;
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (!isSmallJpeg(bytes)) return null;
+      const hash = await sha256(bytes);
+      this.storeArt(hash, bytes);
+      return hash;
+    } catch {
+      return null;
+    }
+  }
+
+  /** A computer just stopped this song, so do not wait to hear it from Spotify. */
+  private recheckSpotify(track: Track | null): void {
+    const spotify = this.spotify();
+    const row = this.source(SPOTIFY);
+    if (!spotify?.refreshToken || !track || !row?.title || row.state !== "playing") return;
+    // While Spotify asked for a break, keep to it.
+    if (spotify.problem || !sameSong({ title: row.title, artist: row.artist }, track)) return;
+    spotify.nextPoll = this.clock();
+    this.set(SPOTIFY, spotify);
+  }
+
+  private stopSpotify(): void {
+    this.apply(SPOTIFY, {
+      state: "stopped", playId: "", counted: false, positionMs: null, ageMs: 0, art: null, track: null,
+    });
+  }
+
+  private credentials(): Credentials | null {
+    const { SPOTIFY_CLIENT_ID: clientId, SPOTIFY_CLIENT_SECRET: clientSecret } = this.env;
+    return clientId && clientSecret ? { clientId, clientSecret } : null;
+  }
+
+  private spotify(): Spotify | null {
+    return this.get<Spotify>(SPOTIFY);
+  }
+
+  private get<T>(key: string): T | null {
+    const row = this.sql.exec<{ value: string }>("SELECT value FROM settings WHERE key = ?", key).toArray()[0];
+    return row ? (JSON.parse(row.value) as T) : null;
+  }
+
+  private set(key: string, value: unknown): void {
+    if (value === null) this.sql.exec("DELETE FROM settings WHERE key = ?", key);
+    else this.sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", key, JSON.stringify(value));
+  }
+
   // --- State rules ---------------------------------------------------------
 
   /** Records what one source is doing. Returns false when the song is hidden. */
-  protected apply(source: string, update: Update): boolean {
+  private apply(source: string, update: Update): boolean {
     const now = this.clock();
     const old = this.source(source);
 
@@ -358,10 +584,19 @@ export class NowPlaying extends DurableObject<Env> {
       historyId = this.addHistory(source, track, art, startedAt, now);
     }
 
+    let playingSince = wasPlaying ? old.playing_since : now;
+    if (source === SPOTIFY && !wasPlaying) {
+      // Spotify's API usually notices a song later than the computer playing
+      // it. That is not a new start, so the computer stays in charge.
+      const twin = this.playingRows(now).find(
+        (row) => row.source !== SPOTIFY && sameSong({ title: row.title!, artist: row.artist }, track),
+      );
+      if (twin) playingSince = twin.playing_since;
+    }
     this.writeSource({
       source, state: "playing", title: track.title, artist: track.artist, album: track.album,
       url: track.url, art, duration_ms: track.durationMs, play_id: update.playId,
-      started_at: startedAt, playing_since: wasPlaying ? old.playing_since : now, beat_at: now,
+      started_at: startedAt, playing_since: playingSince, beat_at: now,
       expected_end: expectedEnd, ended_at: 0, history_id: historyId,
     });
     return true;
@@ -444,12 +679,20 @@ export class NowPlaying extends DurableObject<Env> {
   // --- Internals -------------------------------------------------------------
 
   /** Extra facts for the agent's tray menu. */
-  protected deviceNotes(): Record<string, unknown> {
-    return {};
+  private deviceNotes(): Record<string, unknown> {
+    const { state } = this.spotifyView();
+    return { spotify: state === "unconfigured" ? "off" : state };
+  }
+
+  private playingRows(now: number): SourceRow[] {
+    return this.sql
+      .exec<SourceRow>("SELECT * FROM sources WHERE state = 'playing' AND title IS NOT NULL")
+      .toArray()
+      .filter((row) => ending(row, now) === null);
   }
 
   /** Runs after every change: tells viewers, plans the next alarm, tidies up. */
-  protected async changed(): Promise<void> {
+  private async changed(): Promise<void> {
     this.collectArt(ART_GRACE);
     this.broadcast();
     await this.plan();
@@ -471,27 +714,26 @@ export class NowPlaying extends DurableObject<Env> {
   }
 
   /** The earliest time something changes without a new update arriving. */
-  protected nextWake(): number | null {
-    const now = this.clock();
-    const deadlines = this.sql
-      .exec<SourceRow>("SELECT * FROM sources WHERE state = 'playing' AND title IS NOT NULL")
-      .toArray()
-      .filter((row) => ending(row, now) === null)
-      .map(deadline);
-    return deadlines.length ? Math.min(...deadlines) : null;
+  private nextWake(): number | null {
+    const times = this.playingRows(this.clock()).map(deadline);
+    const spotify = this.spotify();
+    if (spotify?.refreshToken) times.push(spotify.nextPoll);
+    return times.length ? Math.min(...times) : null;
   }
 
-  protected async plan(): Promise<void> {
+  private async plan(): Promise<void> {
     const next = this.nextWake();
     if (next === null) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(next);
   }
 
   override async alarm(): Promise<void> {
+    const spotify = this.spotify();
+    if (spotify?.refreshToken && spotify.nextPoll <= this.clock()) await this.pollSpotify(spotify);
     await this.changed();
   }
 
-  protected source(source: string): SourceRow | null {
+  private source(source: string): SourceRow | null {
     return (
       this.sql.exec<SourceRow>("SELECT * FROM sources WHERE source = ?", source).toArray()[0] ?? null
     );
@@ -505,11 +747,11 @@ export class NowPlaying extends DurableObject<Env> {
     return row ? `device:${row.id}` : null;
   }
 
-  protected hasArt(hash: string): boolean {
+  private hasArt(hash: string): boolean {
     return this.sql.exec("SELECT 1 FROM art WHERE hash = ?", hash).toArray().length > 0;
   }
 
-  protected storeArt(hash: string, bytes: Uint8Array): void {
+  private storeArt(hash: string, bytes: Uint8Array): void {
     this.sql.exec(
       "INSERT OR IGNORE INTO art (hash, bytes, created_at) VALUES (?, ?, ?)",
       hash, bytes as Uint8Array<ArrayBuffer>, this.clock(),
@@ -556,4 +798,27 @@ function ending(row: SourceRow, now: number): number | null {
   return row.expected_end !== null && row.expected_end + END_GRACE <= row.beat_at + HEARTBEAT_TIMEOUT
     ? row.expected_end
     : row.beat_at;
+}
+
+/** Carries on the play Spotify reported last time, or starts a new one. */
+function followPlay(
+  spotify: Spotify, seen: Extract<PlaybackResult, { kind: "playing" }>, now: number,
+): SpotifyPlay {
+  const old = spotify.play;
+  const elapsed = now - spotify.lastPoll;
+  const looped = old !== null && seen.progressMs + 10_000 < old.progressMs
+    && old.progressMs + elapsed >= (seen.track.durationMs ?? Infinity) - 10_000;
+  if (old?.id === seen.id && !looped) {
+    const heard = Math.min(Math.max(0, seen.progressMs - old.progressMs), elapsed + 2000);
+    return { ...old, progressMs: seen.progressMs, listenedMs: old.listenedMs + heard };
+  }
+  return {
+    id: seen.id,
+    playId: `spotify-${now}`,
+    progressMs: seen.progressMs,
+    // It started after the last poll, so at most this much was heard.
+    listenedMs: Math.min(seen.progressMs, elapsed),
+    imageUrl: null,
+    art: null,
+  };
 }

@@ -131,6 +131,19 @@ describe("/setup", () => {
     expect((await call("/setup/devices", bearer)).status).toBe(401);
   });
 
+  it("sends the browser to Spotify and rejects a forged return", async () => {
+    const login = await form("/setup/login", `token=${ADMIN}`);
+    const cookie = { cookie: login.headers.get("set-cookie")!.split(";")[0]! };
+    expect(await (await call("/setup", { headers: cookie })).text()).toContain("Connect Spotify");
+    const connect = await form("/setup/spotify/connect", "", cookie);
+    const target = new URL(connect.headers.get("location")!);
+    expect(target.host).toBe("accounts.spotify.com");
+    expect(target.searchParams.get("redirect_uri")).toBe(`${ORIGIN}/setup/spotify/callback`);
+    const back = "/setup/spotify/callback?code=x&state=forged";
+    expect(await (await call(back, { headers: cookie })).text()).toContain("has expired");
+    expect(await (await call(back)).text()).toContain("Admin token");
+  });
+
   it("adds and removes a computer", async () => {
     const login = await form("/setup/login", `token=${ADMIN}`);
     expect(login.status).toBe(303);

@@ -149,7 +149,12 @@ async function setup(request: Request, url: URL, env: Env, stub: Stub): Promise<
   if (!(await hasSession(request, admin))) return html(post ? 401 : 200, loginPage());
 
   const show = async (extra: Partial<Parameters<typeof setupPage>[0]> = {}) =>
-    html(200, setupPage({ origin: url.origin, devices: await stub.listDevices(), ...extra }));
+    html(200, setupPage({
+      origin: url.origin,
+      devices: await stub.listDevices(),
+      spotify: await stub.spotifyView(),
+      ...extra,
+    }));
 
   if (path === "/setup" && !post) return show();
   if (path === "/setup/devices" && post) {
@@ -158,6 +163,22 @@ async function setup(request: Request, url: URL, env: Env, stub: Stub): Promise<
   }
   if (path === "/setup/devices/remove" && post) {
     await stub.removeDevice(Number(form.get("id")));
+    return redirect("/setup");
+  }
+  if (path === "/setup/spotify/connect" && post) {
+    const target = await stub.spotifyConnect(`${url.origin}/setup/spotify/callback`);
+    return redirect(target ?? "/setup");
+  }
+  if (path === "/setup/spotify/callback" && !post) {
+    const denied = url.searchParams.get("error");
+    const problem = denied
+      ? "Spotify was not connected."
+      : await stub.spotifyCallback(url.searchParams.get("code") ?? "", url.searchParams.get("state") ?? "");
+    // Redirecting drops the one-time code from the address bar.
+    return problem ? show({ message: problem }) : redirect("/setup");
+  }
+  if (path === "/setup/spotify/disconnect" && post) {
+    await stub.spotifyDisconnect();
     return redirect("/setup");
   }
   return html(404, loginPage("Page not found."));
@@ -252,7 +273,7 @@ function html(status: number, body: string, headers: Record<string, string> = {}
       "x-content-type-options": "nosniff",
       "referrer-policy": "same-origin",
       "content-security-policy":
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://accounts.spotify.com; frame-ancestors 'none'; base-uri 'none'",
       ...headers,
     },
   });
