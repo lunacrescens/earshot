@@ -78,6 +78,27 @@ describe("playing, last and none", () => {
   });
 });
 
+describe("a device that was offline", () => {
+  it("can report the end of a song the server never heard about", async () => {
+    await laptop.play({ title: "Before", counted: true });
+    await world.tick(600_000);
+    await laptop.pause({ title: "Offline", positionMs: 90_000, counted: true, ageMs: 120_000 });
+    expect(await world.state()).toMatchObject({
+      state: "last", track: { title: "Offline" }, endedAt: world.time - 120_000,
+      history: [{ title: "Before" }],
+    });
+    await laptop.play({ title: "After" });
+    expect((await world.state()).history[0]).toMatchObject({ title: "Offline" });
+  });
+
+  it("does not bring back a hidden song", async () => {
+    await laptop.play({ title: "Secret" });
+    await laptop.hide();
+    await laptop.pause({ title: "Secret", playId: "other" });
+    expect((await world.state()).state).toBe("none");
+  });
+});
+
 describe("several devices", () => {
   let desktop: TestDevice;
   beforeEach(async () => {

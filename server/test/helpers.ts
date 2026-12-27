@@ -39,9 +39,9 @@ export class TestDevice {
   constructor(private world: World, public token: string) {}
 
   send(state: string, song: Partial<Song> = {}) {
-    const { title = "Song A", artist = "Artist A", playId = title, positionMs = 0, durationMs = 200_000, counted = false, art = null, url = null, album = "" } = song;
+    const { title = "Song A", artist = "Artist A", playId = title, positionMs = 0, durationMs = 200_000, counted = false, art = null, url = null, album = "", ageMs = 0 } = song;
     return this.world.stub.update(this.token, {
-      state, playId, positionMs, counted, art, track: { title, artist, album, durationMs, url },
+      state, playId, positionMs, counted, art, ageMs, track: { title, artist, album, durationMs, url },
     });
   }
   play(song: Partial<Song> = {}) {
@@ -57,7 +57,7 @@ export class TestDevice {
 
 interface Song {
   title: string; artist: string; album: string; playId: string; positionMs: number;
-  durationMs: number | null; counted: boolean; art: string | null; url: string | null;
+  durationMs: number | null; counted: boolean; art: string | null; url: string | null; ageMs: number;
 }
 
 /** A minimal header that says "JPEG of this size". */

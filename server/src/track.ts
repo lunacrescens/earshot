@@ -15,6 +15,8 @@ export interface Update {
   /** True once the listener has heard enough for the song to enter the history. */
   counted: boolean;
   positionMs: number | null;
+  /** How long ago the device noticed this, for updates delayed by being offline. */
+  ageMs: number;
   /** SHA-256 of the JPEG artwork, in hex. */
   art: string | null;
   track: Track | null;
@@ -82,6 +84,7 @@ export function parseUpdate(body: unknown): Update | null {
     playId: cleanText(b.playId, 64),
     counted: b.counted === true,
     positionMs: cleanMs(b.positionMs),
+    ageMs: cleanMs(b.ageMs) ?? 0,
     art: typeof b.art === "string" && HASH.test(b.art) ? b.art : null,
     track,
   };

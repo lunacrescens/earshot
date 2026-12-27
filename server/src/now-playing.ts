@@ -47,7 +47,7 @@ export interface Reply {
   body: Record<string, unknown>;
 }
 
-interface SourceRow extends Record<string, SqlStorageValue> {
+type SourceRow = {
   source: string;
   state: string;
   title: string | null;
@@ -65,9 +65,9 @@ interface SourceRow extends Record<string, SqlStorageValue> {
   history_id: number | null;
   hidden_title: string | null;
   hidden_artist: string | null;
-}
+};
 
-interface HistoryRow extends Record<string, SqlStorageValue> {
+type HistoryRow = {
   id: number;
   title: string;
   artist: string;
@@ -78,7 +78,7 @@ interface HistoryRow extends Record<string, SqlStorageValue> {
   played_at: number;
   last_at: number;
   sources: string;
-}
+};
 
 const UNAUTHORIZED: Reply = { status: 401, body: { error: "unknown device token" } };
 
@@ -300,24 +300,30 @@ export class NowPlaying extends DurableObject<Env> {
     const now = this.clock();
     const old = this.source(source);
 
-    if (update.state !== "playing") {
-      if (old?.title && old.state === "playing") {
-        this.sql.exec(
-          "UPDATE sources SET state = 'last', ended_at = ? WHERE source = ?",
-          ending(old, now) ?? now,
-          source,
-        );
-      }
-      return true;
-    }
-
-    const track = update.track!;
+    const stopped = update.state !== "playing";
+    const track = update.track;
     if (
+      track &&
       old?.hidden_title &&
       sameSong({ title: old.hidden_title, artist: old.hidden_artist ?? "" }, track)
     ) {
       return false;
     }
+    if (stopped) {
+      const endedAt = now - update.ageMs;
+      // A device that was offline may report the pause of a song it never got to announce.
+      const missed = track?.title && update.playId && old?.play_id !== update.playId;
+      if (missed) this.recordMissed(source, update, track, endedAt);
+      else if (old?.title && old.state === "playing") {
+        this.sql.exec(
+          "UPDATE sources SET state = 'last', ended_at = ? WHERE source = ?",
+          ending(old, now) ?? Math.max(endedAt, old.beat_at),
+          source,
+        );
+      }
+      return true;
+    }
+    if (!track) return true;
 
     const wasPlaying = old !== null && old.title !== null && ending(old, now) === null;
     const samePlay =
@@ -352,15 +358,38 @@ export class NowPlaying extends DurableObject<Env> {
       historyId = this.addHistory(source, track, art, startedAt, now);
     }
 
+    this.writeSource({
+      source, state: "playing", title: track.title, artist: track.artist, album: track.album,
+      url: track.url, art, duration_ms: track.durationMs, play_id: update.playId,
+      started_at: startedAt, playing_since: wasPlaying ? old.playing_since : now, beat_at: now,
+      expected_end: expectedEnd, ended_at: 0, history_id: historyId,
+    });
+    return true;
+  }
+
+  private recordMissed(source: string, update: Update, track: Track, endedAt: number): void {
+    const startedAt = endedAt - (update.positionMs ?? 0);
+    this.writeSource({
+      source, state: "last", title: track.title, artist: track.artist, album: track.album,
+      url: track.url, art: update.art, duration_ms: track.durationMs, play_id: update.playId,
+      started_at: startedAt, playing_since: 0, beat_at: this.clock(), expected_end: null,
+      ended_at: endedAt,
+      history_id: update.counted
+        ? this.addHistory(source, track, update.art, startedAt, endedAt)
+        : null,
+    });
+  }
+
+  private writeSource(row: Omit<SourceRow, "hidden_title" | "hidden_artist">): void {
     this.sql.exec(
       `INSERT OR REPLACE INTO sources
         (source, state, title, artist, album, url, art, duration_ms, play_id, started_at,
          playing_since, beat_at, expected_end, ended_at, history_id, hidden_title, hidden_artist)
-       VALUES (?, 'playing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, NULL)`,
-      source, track.title, track.artist, track.album, track.url, art, track.durationMs,
-      update.playId, startedAt, wasPlaying ? old.playing_since : now, now, expectedEnd, historyId,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
+      row.source, row.state, row.title, row.artist, row.album, row.url, row.art,
+      row.duration_ms, row.play_id, row.started_at, row.playing_since, row.beat_at,
+      row.expected_end, row.ended_at, row.history_id,
     );
-    return true;
   }
 
   private addHistory(

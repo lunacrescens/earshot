@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Earshot
+Comment=Show what you are listening to on your website
+Exec=earshot
+Icon=earshot
+Categories=AudioVideo;Audio;
+Terminal=false

@@ -1,0 +1,16 @@
+function(earshot_test name)
+  qt_add_executable(${name} ${name}.cpp)
+  target_link_libraries(${name} PRIVATE earshot_core Qt6::Test)
+  # Leave the .app format to the app itself, and do not flash up windows.
+  set_target_properties(${name} PROPERTIES MACOSX_BUNDLE OFF WIN32_EXECUTABLE OFF)
+  add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+earshot_test(tracker_test)
+earshot_test(core_test)
+earshot_test(reporter_test)
+if(APPLE)
+  earshot_test(mac_test)
+elseif(UNIX)
+  earshot_test(mpris_test)
+endif()
