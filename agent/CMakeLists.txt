@@ -11,6 +11,7 @@ include(cmake/DropAgl.cmake)
 
 if(MSVC)
   add_compile_options(/W4 /utf-8 /permissive-)
+  add_compile_definitions(NOMINMAX)
 else()
   add_compile_options(-Wall -Wextra)
 endif()
