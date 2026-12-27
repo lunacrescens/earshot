@@ -66,11 +66,19 @@ private slots:
     {
         FakeServer server;
         QNetworkAccessManager network;
-        Reporter reporter(&network);
+        Reporter reporter(&network, nullptr, 600);
         reporter.setServer(server.url(), "es_secret");
         QTRY_COMPARE(server.requests.size(), 1);
         QCOMPARE(server.requests[0].line, "GET /api/status");
         QTRY_COMPARE(reporter.status(), Reporter::Status::Ok);
+
+        // Connecting again has to show progress, even if nothing changed.
+        QSignalSpy changed(&reporter, &Reporter::statusChanged);
+        reporter.setServer(server.url(), "es_secret");
+        QCOMPARE(reporter.status(), Reporter::Status::Connecting);
+        QTRY_COMPARE(reporter.status(), Reporter::Status::Ok);
+        QCOMPARE(changed.size(), 2);
+        server.requests.remove(1);
 
         Report late = report("A");
         late.at -= 7'000;
@@ -88,7 +96,7 @@ private slots:
     {
         FakeServer server;
         QNetworkAccessManager network;
-        Reporter reporter(&network);
+        Reporter reporter(&network, nullptr, 600);
         reporter.setServer(server.url(), "t");
         QTRY_VERIFY(reporter.isIdle() && server.requests.size() == 1);
         Artwork art;
@@ -111,7 +119,7 @@ private slots:
     void keepsOnlyTheLatestStateWhileOffline()
     {
         QNetworkAccessManager network;
-        Reporter reporter(&network);
+        Reporter reporter(&network, nullptr, 600);
         FakeServer server;
         server.status = "503 Service Unavailable";
         reporter.setServer(server.url(), "t");
@@ -123,7 +131,7 @@ private slots:
         QTest::qWait(200);
         QCOMPARE(server.requests.size(), before);  // Waiting before the next try.
         server.status = "200 OK";
-        QTRY_COMPARE_WITH_TIMEOUT(reporter.status(), Reporter::Status::Ok, 8'000);
+        QTRY_COMPARE(reporter.status(), Reporter::Status::Ok);
         QTRY_VERIFY(reporter.isIdle());
         QList<QByteArray> updates;
         for (const auto &request : server.requests)
@@ -136,24 +144,28 @@ private slots:
     {
         FakeServer server;
         QNetworkAccessManager network;
-        Reporter reporter(&network);
+        Reporter reporter(&network, nullptr, 600);
         server.status = "500 Oops";
         reporter.setServer(server.url(), "t");
         QTRY_COMPARE(reporter.status(), Reporter::Status::Offline);
         reporter.submit(report("Secret"));
         reporter.hide(report("Secret").media);
         server.status = "200 OK";
-        QTRY_COMPARE_WITH_TIMEOUT(server.requests.last().line, "DELETE /api/current", 8'000);
-        QCOMPARE(server.requests.last().json()["title"].toString(), "Secret");
+        QTRY_COMPARE(reporter.status(), Reporter::Status::Ok);
         QTRY_VERIFY(reporter.isIdle());
-        for (const auto &request : server.requests) QVERIFY(!request.line.startsWith("POST"));
+        QStringList hidden;
+        for (const auto &request : server.requests) {
+            QVERIFY(!request.line.startsWith("POST"));
+            if (request.line == "DELETE /api/current") hidden.append(request.json()["title"].toString());
+        }
+        QCOMPARE(hidden, QStringList{"Secret"});
     }
 
     void reportsABadTokenAndSpotify()
     {
         FakeServer server;
         QNetworkAccessManager network;
-        Reporter reporter(&network);
+        Reporter reporter(&network, nullptr, 600);
         server.status = "401 Unauthorized";
         server.reply = R"({"error":"unknown device token"})";
         reporter.setServer(server.url(), "t");
@@ -170,7 +182,7 @@ private slots:
         FakeServer server;
         server.reply = "<html>Welcome to Hotel Wi-Fi</html>";
         QNetworkAccessManager network;
-        Reporter reporter(&network);
+        Reporter reporter(&network, nullptr, 600);
         reporter.setServer(server.url(), "t");
         QTRY_COMPARE(reporter.status(), Reporter::Status::Offline);
     }

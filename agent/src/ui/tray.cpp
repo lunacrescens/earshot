@@ -65,7 +65,8 @@ void Tray::refresh()
     m_track->setText(forMenu(text));
 
     const Reporter::Status status = m_agent.reporter().status();
-    m_problem->setVisible(status != Reporter::Status::Ok);
+    const bool fine = status == Reporter::Status::Ok || status == Reporter::Status::Connecting;
+    m_problem->setVisible(!fine);
     m_problem->setText(status == Reporter::Status::NotSetUp ? "Set up Earshot…"
                        : status == Reporter::Status::BadToken ? "Device token not accepted…"
                                                               : "Offline, trying again soon…");
@@ -75,7 +76,7 @@ void Tray::refresh()
         m_pause->setChecked(paused);
     }
     m_hide->setEnabled(song && !hidden);
-    m_icon.setIcon(trayIcon(!paused && status == Reporter::Status::Ok));
+    m_icon.setIcon(trayIcon(!paused && fine));
     m_icon.setToolTip(paused ? "Earshot: sharing paused" : "Earshot: " + text);
 }
 
@@ -100,6 +101,7 @@ void Tray::ask(const QString &appId, const QString &name)
     QPushButton *ignore = box->addButton("Don't Share", QMessageBox::RejectRole);
     box->setDefaultButton(ignore);
     box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setWindowFlag(Qt::WindowStaysOnTopHint);
     // Do not take the keyboard away from whatever the person is doing.
     box->setAttribute(Qt::WA_ShowWithoutActivating);
     connect(box, &QMessageBox::finished, &m_agent, [this, box, share, appId, name] {

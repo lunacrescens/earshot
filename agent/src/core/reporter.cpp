@@ -4,8 +4,8 @@
 #include <QJsonDocument>
 #include <QNetworkReply>
 
-Reporter::Reporter(QNetworkAccessManager *network, QObject *parent)
-    : QObject(parent), m_network(network)
+Reporter::Reporter(QNetworkAccessManager *network, QObject *parent, int firstRetryMs)
+    : QObject(parent), m_network(network), m_firstRetry(firstRetryMs), m_retry(firstRetryMs)
 {
     m_retryTimer.setSingleShot(true);
     connect(&m_retryTimer, &QTimer::timeout, this, &Reporter::pump);
@@ -19,13 +19,14 @@ void Reporter::setServer(const QUrl &server, const QString &token)
     m_server = server;
     m_token = token;
     m_busy = false;
-    m_retry = FirstRetry;
+    m_retry = m_firstRetry;
     m_retryTimer.stop();
     m_spotifyReconnect = false;
     if (server.isEmpty() || token.isEmpty()) {
         setStatus(Status::NotSetUp);
         return;
     }
+    setStatus(Status::Connecting);
     check();
 }
 
@@ -180,7 +181,7 @@ void Reporter::send(const QByteArray &verb, const QString &path, const QByteArra
 void Reporter::finish(bool delivered)
 {
     if (delivered) {
-        m_retry = FirstRetry;
+        m_retry = m_firstRetry;
         pump();
         return;
     }

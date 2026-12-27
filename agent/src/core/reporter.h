@@ -14,9 +14,10 @@
 class Reporter : public QObject {
     Q_OBJECT
 public:
-    enum class Status { NotSetUp, Ok, Offline, BadToken };
+    enum class Status { NotSetUp, Connecting, Ok, Offline, BadToken };
 
-    explicit Reporter(QNetworkAccessManager *network, QObject *parent = nullptr);
+    explicit Reporter(QNetworkAccessManager *network, QObject *parent = nullptr,
+                      int firstRetryMs = 5'000);
 
     void setServer(const QUrl &server, const QString &token);
     void submit(const Report &report);
@@ -30,7 +31,6 @@ public:
     bool spotifyNeedsReconnect() const { return m_spotifyReconnect; }
     bool isIdle() const { return !m_busy && !m_pending && m_hides.isEmpty(); }
 
-    static constexpr int FirstRetry = 5'000;
     static constexpr int LongestRetry = 120'000;
     static qint64 now();
 
@@ -63,6 +63,7 @@ private:
 
     bool m_busy = false;
     int m_generation = 0;  ///< Ignores replies from an earlier server setting.
-    int m_retry = FirstRetry;
+    const int m_firstRetry;
+    int m_retry;
     QTimer m_retryTimer;
 };

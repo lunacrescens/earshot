@@ -86,7 +86,6 @@ void SettingsDialog::connectToServer()
     }
     m_server->setText(url.toString());
     m_agent.settings().setConnection(url.toString(), token);
-    m_status->setText("Connecting…");
     m_agent.reconnect();
 }
 
@@ -94,6 +93,7 @@ void SettingsDialog::refresh()
 {
     switch (m_agent.reporter().status()) {
     case Reporter::Status::NotSetUp: m_status->setText("Not set up yet"); break;
+    case Reporter::Status::Connecting: m_status->setText("Connecting…"); break;
     case Reporter::Status::Ok: m_status->setText("Connected"); break;
     case Reporter::Status::Offline: m_status->setText("Cannot reach the server. Trying again soon."); break;
     case Reporter::Status::BadToken: m_status->setText("The server does not accept this token."); break;
