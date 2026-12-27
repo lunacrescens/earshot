@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "earshot",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Serves widget.js without spending Worker requests.
+  "assets": { "directory": "../widget" },
+  "durable_objects": {
+    "bindings": [{ "name": "EARSHOT", "class_name": "NowPlaying" }]
+  },
+  // The Workers Free plan only allows SQLite-backed Durable Objects.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["NowPlaying"] }],
+  "observability": { "enabled": true }
+}

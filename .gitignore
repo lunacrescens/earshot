@@ -1,0 +1,13 @@
+.toolchain/
+node_modules/
+.wrangler/
+build*/
+dist/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env*
+*.log
+.DS_Store
+server/worker-configuration.d.ts
+.claude/

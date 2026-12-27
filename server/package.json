@@ -1,0 +1,20 @@
+{
+  "name": "earshot-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "fake": "node scripts/fake-updates.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "test": "vitest run",
+    "types": "wrangler types --env-file .dev.vars.example",
+    "typecheck": "npm run types && tsc --noEmit",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "typescript": "^7.1.2",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.177.0"
+  }
+}

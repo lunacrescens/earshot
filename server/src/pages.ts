@@ -1,0 +1,130 @@
+import type { PublicState } from "./now-playing";
+
+/** Safe in HTML and XML, in text and in quoted attributes. */
+export function escape(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function shorten(text: string, max: number): string {
+  // Wide characters (such as CJK) take about twice the room.
+  let width = 0;
+  let out = "";
+  for (const char of text) {
+    width += char.codePointAt(0)! >= 0x1100 ? 2 : 1;
+    if (width > max) return out.trimEnd() + "…";
+    out += char;
+  }
+  return out;
+}
+
+function base64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+export function cardSvg(state: PublicState, art: Uint8Array | null): string {
+  const label = { playing: "Listening now:", last: "Last played:", none: "Earshot" }[state.state];
+  const title = state.track?.title ?? "Nothing played yet";
+  const artist = state.track?.artist ?? "";
+  const cover = art
+    ? `<image x="21" y="21" width="78" height="78" preserveAspectRatio="xMidYMid slice" href="data:image/jpeg;base64,${base64(art)}"/>`
+    : `<rect x="21" y="21" width="78" height="78" fill="#2d0191"/><text x="60" y="71" text-anchor="middle" font-size="32" fill="#fff" opacity=".6">♪</text>`;
+  const summary = escape([label, title, artist && `by ${artist}`].filter(Boolean).join(" "));
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="120" viewBox="0 0 400 120" role="img" aria-label="${summary}">
+<title>${summary}</title>
+<clipPath id="text"><rect x="118" y="0" width="268" height="120"/></clipPath>
+<rect width="400" height="120" rx="8" fill="#3e02c7"/>
+<rect x="20" y="20" width="80" height="80" fill="#000"/>
+${cover}
+<g clip-path="url(#text)" fill="#fff" font-family="Roboto,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">
+<text x="118" y="41" font-size="14">${label}</text>
+<text x="118" y="67" font-size="18" font-weight="700">${escape(shorten(title, 28))}</text>
+<text x="118" y="91" font-size="15">${escape(shorten(artist, 34))}</text>
+</g>
+</svg>`;
+}
+
+export function overlayHtml(history: number): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Now playing overlay</title>
+<style>html,body{margin:0;background:transparent}</style>
+<script src="/widget.js" defer></script>
+</head>
+<body><now-playing${history ? ` history="${history}"` : ""}></now-playing></body>
+</html>`;
+}
+
+export interface SetupView {
+  origin: string;
+  devices: { id: number; name: string; lastSeen: number | null }[];
+  newDevice?: { name: string; token: string };
+  message?: string;
+}
+
+const PAGE_STYLE = `
+body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;color:#1b1530;background:#fff}
+h1{font-size:1.5rem}h2{font-size:1.15rem;margin-top:2.25rem}
+input{font:inherit;padding:.4rem .6rem;border:1px solid #8a83a3;border-radius:6px;min-width:14rem;max-width:100%;box-sizing:border-box}
+button{font:inherit;padding:.4rem .9rem;border:0;border-radius:6px;background:#3e02c7;color:#fff;cursor:pointer}
+button.quiet{background:none;color:#a3123a;padding:.2rem .4rem;text-decoration:underline}
+code{background:#efecf8;padding:.15rem .35rem;border-radius:4px;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.4rem .5rem .4rem 0;border-bottom:1px solid #ddd8ea}
+.note{border-left:4px solid #3e02c7;background:#f5f3fc;padding:.6rem .9rem;margin:1rem 0}
+.warn{border-color:#a3123a;background:#fdf1f4}
+form{margin:.5rem 0}`;
+
+function page(title: string, body: string): string {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<meta name="robots" content="noindex"><title>${escape(title)}</title><style>${PAGE_STYLE}</style></head>
+<body>${body}</body></html>`;
+}
+
+export function loginPage(message = ""): string {
+  return page(
+    "Earshot setup",
+    `<h1>Earshot setup</h1>
+${message ? `<p class="note warn">${escape(message)}</p>` : ""}
+<form method="post" action="/setup/login">
+<p><label>Admin token<br><input type="password" name="token" required autofocus autocomplete="current-password"></label></p>
+<button>Open setup</button></form>`,
+  );
+}
+
+export function setupPage(view: SetupView): string {
+  const seen = (time: number | null) =>
+    time ? new Date(time).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "Not yet";
+  const rows = view.devices
+    .map(
+      (d) => `<tr><td>${escape(d.name)}</td><td>${seen(d.lastSeen)}</td><td>
+<form method="post" action="/setup/devices/remove"><input type="hidden" name="id" value="${d.id}"><button class="quiet">Remove</button></form></td></tr>`,
+    )
+    .join("");
+  return page(
+    "Earshot setup",
+    `<h1>Earshot setup</h1>
+${view.message ? `<p class="note">${escape(view.message)}</p>` : ""}
+<h2>Computers</h2>
+${
+  view.newDevice
+    ? `<div class="note"><p>Enter these in Earshot on <strong>${escape(view.newDevice.name)}</strong>. The token is shown only once.</p>
+<p>Server URL<br><code>${escape(view.origin)}</code></p><p>Device token<br><code>${escape(view.newDevice.token)}</code></p></div>`
+    : ""
+}
+${rows ? `<table><tr><th>Name</th><th>Last sent a song</th><th></th></tr>${rows}</table>` : "<p>No computers yet.</p>"}
+<form method="post" action="/setup/devices"><p><label>Computer name<br><input name="name" maxlength="60" required></label></p><button>Add computer</button></form>
+<h2>Embed</h2>
+<p><code>${escape(`<script src="${view.origin}/widget.js" defer></script>`)}</code><br><code>${escape("<now-playing></now-playing>")}</code></p>`,
+  );
+}
