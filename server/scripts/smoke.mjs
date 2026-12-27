@@ -17,8 +17,10 @@ await next(() => true);
 console.log("ok  /api/live sends the current state");
 
 const title = `Smoke ${Date.now()}`;
+// Unique, so no other song keeps this cover alive.
+const image = Buffer.concat([cover("sea"), Buffer.from(title)]);
 const song = { state: "playing", playId: title, positionMs: 30_000, counted: true, track: { title, artist: "Test", album: "", durationMs: 180_000 } };
-assert.equal((await device.update(song, cover("sea"))).status, 200);
+assert.equal((await device.update(song, image)).status, 200);
 await next((m) => m.state === "playing" && m.track.title === title && m.track.art);
 console.log("ok  /api/live pushes the song and its artwork");
 
@@ -26,7 +28,7 @@ const state = await now();
 assert.equal(state.track.title, title);
 const art = await fetch(server + state.track.art);
 assert.equal(art.headers.get("content-type"), "image/jpeg");
-assert.deepEqual(Buffer.from(await art.arrayBuffer()), cover("sea"));
+assert.deepEqual(Buffer.from(await art.arrayBuffer()), image);
 console.log("ok  /api/now and /art/:hash");
 
 const widget = await fetch(`${server}/widget.js`);
