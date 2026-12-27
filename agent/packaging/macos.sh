@@ -7,9 +7,11 @@ cd "$(dirname "$0")/.."
 BUILD=build-macos
 APP="$BUILD/Earshot.app"
 
+# Start from an empty bundle. CMake writes Info.plist while configuring, so
+# this has to come first.
+rm -rf "$APP"
 cmake -G Ninja -S . -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_DIR" \
   "-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
-rm -rf "$APP"
 cmake --build "$BUILD"
 ctest --test-dir "$BUILD" --output-on-failure -j 4
 
@@ -17,6 +19,10 @@ ctest --test-dir "$BUILD" --output-on-failure -j 4
 # Signing comes last, because macdeployqt changes the files it copies.
 codesign --force --deep --sign - "$APP"
 codesign --verify --deep --strict "$APP"
+codesign -dv "$APP" 2>&1 | grep -qx 'Identifier=app.earshot.Earshot' || {
+  echo "The app has no valid Info.plist" >&2
+  exit 1
+}
 for binary in "$APP/Contents/MacOS/Earshot" \
   "$APP/Contents/Frameworks/MediaRemoteAdapter.framework/MediaRemoteAdapter" \
   "$APP/Contents/Frameworks/QtCore.framework/QtCore"; do
