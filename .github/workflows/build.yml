@@ -40,7 +40,7 @@ jobs:
             dir: msvc2022_64
             archives: qtbase
           - name: macos
-            os: macos-15
+            os: macos-15-intel  # Builds for both processors. Apple silicon machines are often busy.
             qt: mac desktop
             arch: clang_64
             dir: macos
