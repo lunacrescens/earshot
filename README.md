@@ -245,5 +245,9 @@ GitHub Actions builds the Windows zip, the macOS `.dmg` and the Linux AppImage.
 Pushing a tag such as `v0.2.0` collects them in a draft release.
 [docs/TESTING.md](docs/TESTING.md) lists what to check by hand on each system.
 
-mediaremote-adapter is included under the BSD 3-Clause License; see
+## License
+
+[MIT](LICENSE). The app also contains [Qt 6](https://www.qt.io) under the LGPL
+version 3, as separate libraries you can replace, and on macOS
+mediaremote-adapter under the BSD 3-Clause License; see
 [agent/third_party](agent/third_party/README.md).
