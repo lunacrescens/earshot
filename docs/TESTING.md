@@ -38,8 +38,8 @@ Cloudflare proves it.
 
 ## Windows
 
-The Windows code has never been compiled or run by its author, so start with the
-GitHub Actions build.
+GitHub Actions compiles the Windows version and runs its tests, but nobody has
+tried it with a real player yet.
 
 - [ ] Settings shows "Windows media controls (all apps)".
 - [ ] **Apple Music:** artist and album are separated. If the artist still reads
@@ -54,8 +54,8 @@ GitHub Actions build.
 
 ## Linux
 
-The Linux code compiles, but has never run against a real session bus outside
-GitHub Actions.
+GitHub Actions runs the tests against a real session bus with a pretend player.
+Nobody has tried it on a real desktop yet.
 
 - [ ] Settings shows "MPRIS (all apps)".
 - [ ] Try one player with a `file://` cover (Strawberry, Rhythmbox) and one with
