@@ -141,7 +141,7 @@ describe("/setup", () => {
     expect(target.searchParams.get("redirect_uri")).toBe(`${ORIGIN}/setup/spotify/callback`);
     const back = "/setup/spotify/callback?code=x&state=forged";
     expect(await (await call(back, { headers: cookie })).text()).toContain("has expired");
-    expect(await (await call(back)).text()).toContain("Admin token");
+    expect(await (await call(back)).text()).toContain("Setup password");
   });
 
   it("adds and removes a computer", async () => {
@@ -159,5 +159,45 @@ describe("/setup", () => {
     const id = [...page.matchAll(/name="id" value="(\d+)"/g)].at(-1)![1];
     expect((await form("/setup/devices/remove", `id=${id}`, cookie)).status).toBe(303);
     expect((await call("/api/status", { headers: { authorization: `Bearer ${token}` } })).status).toBe(401);
+  });
+
+  it("connects a computer that made its own token", async () => {
+    const token = "es_made-by-the-agent";
+    const headers = { authorization: `Bearer ${token}` };
+    const pair = await sha256(token);
+    const link = `/setup?pair=${pair}&name=${encodeURIComponent('Desk "1"')}`;
+
+    // Signing in on the way must not lose the request.
+    const before = await (await call(link)).text();
+    expect(before).toContain(pair);
+    expect(before).not.toContain("Codes match");
+    const login = await form("/setup/login", `token=${ADMIN}&pair=${pair}&name=Desk+%221%22`);
+    const next = new URL(login.headers.get("location")!, ORIGIN);
+    expect(Object.fromEntries(next.searchParams)).toEqual({ pair, name: 'Desk "1"' });
+
+    const cookie = { cookie: login.headers.get("set-cookie")!.split(";")[0]! };
+    const page = await (await call(next.pathname + next.search, { headers: cookie })).text();
+    const code = pair.slice(0, 6).toUpperCase();
+    expect(page).toContain(`${code.slice(0, 3)} ${code.slice(3)}`);
+    expect(page).toContain("Desk &quot;1&quot;");
+    // Looking at the page grants nothing. Neither does posting without a session.
+    expect((await form("/setup/devices/approve", `pair=${pair}&name=x`)).status).toBe(401);
+    expect((await form("/setup/devices/approve", `pair=${pair}&name=x`, { ...cookie, origin: "https://evil.test" })).status).toBe(403);
+    expect((await call("/api/status", { headers })).status).toBe(401);
+
+    for (let i = 0; i < 2; i++) {
+      const done = await (await form("/setup/devices/approve", `pair=${pair}&name=Desk`, cookie)).text();
+      expect(done).toContain("Desk is connected");
+      expect(done.match(/<td>Desk<\/td>/g)).toHaveLength(1);
+    }
+    expect((await call("/api/status", { headers })).status).toBe(200);
+  });
+
+  it("ignores a broken pairing link", async () => {
+    const login = await form("/setup/login", `token=${ADMIN}&pair=nonsense`);
+    expect(login.headers.get("location")).toBe("/setup");
+    const cookie = { cookie: login.headers.get("set-cookie")!.split(";")[0]! };
+    expect(await (await call("/setup?pair=%3Cb%3E", { headers: cookie })).text()).not.toContain("Codes match");
+    expect(await (await form("/setup/devices/approve", "pair=x&name=y", cookie)).text()).toContain("not complete");
   });
 });

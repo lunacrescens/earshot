@@ -3,6 +3,24 @@
 Do these on a real machine before trusting a build. Keep your site or
 `/overlay` open next to the player.
 
+## Setting up, on every system
+
+`npm run fake-cloudflare` rehearses this without an account, but only the real
+Cloudflare proves it.
+
+- [ ] Start Earshot for the first time. The setup window opens by itself, in
+      front of other windows.
+- [ ] **Open Cloudflare** leads to a token page with "Workers Scripts: Edit" and
+      "Account Settings: Read" already chosen.
+- [ ] Do it with a brand-new Cloudflare account too: one that has no Worker and
+      has just confirmed its email address.
+- [ ] **Create my server** ends with "You are connected" within 5 minutes.
+- [ ] Do it again with the same account. Earshot asks before it updates the
+      server, and the first computer stays connected.
+- [ ] Connect a second computer with **I already have a server**. Both codes are
+      the same.
+- [ ] Paste the code into a real website, and into one made with a site builder.
+
 ## Every system
 
 - [ ] Play a song in a music app. It appears after about 5 seconds, with the

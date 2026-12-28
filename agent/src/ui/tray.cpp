@@ -2,8 +2,10 @@
 
 #include "ui/icons.h"
 #include "ui/settings_dialog.h"
+#include "ui/setup_dialog.h"
 
 #include <QApplication>
+#include <QClipboard>
 #include <QDesktopServices>
 #include <QMessageBox>
 #include <QPushButton>
@@ -15,6 +17,13 @@ QString forMenu(const QString &text)
 {
     QString shown = text.size() > 60 ? text.left(59) + QChar(0x2026) : text;
     return shown.replace('&', "&&");
+}
+
+void bringUp(QWidget *window)
+{
+    window->show();
+    window->raise();
+    window->activateWindow();
 }
 }
 
@@ -35,6 +44,9 @@ Tray::Tray(Agent &agent, QObject *parent) : QObject(parent), m_agent(agent)
     m_hide = m_menu.addAction("Hide current track");
     connect(m_hide, &QAction::triggered, &m_agent, &Agent::hideCurrentTrack);
     m_menu.addSeparator();
+    m_copy = m_menu.addAction("Copy website code");
+    connect(m_copy, &QAction::triggered, this,
+            [this] { QGuiApplication::clipboard()->setText(m_agent.settings().embedCode()); });
     connect(m_menu.addAction("Settings…"), &QAction::triggered, this, &Tray::openSettings);
     connect(m_menu.addAction("Quit Earshot"), &QAction::triggered, qApp, &QCoreApplication::quit);
 
@@ -48,7 +60,7 @@ Tray::Tray(Agent &agent, QObject *parent) : QObject(parent), m_agent(agent)
 void Tray::show()
 {
     m_icon.show();
-    if (!m_agent.settings().isConfigured()) openSettings();
+    if (!m_agent.settings().isConfigured()) openSetup();
 }
 
 void Tray::refresh()
@@ -68,7 +80,7 @@ void Tray::refresh()
     const bool fine = status == Reporter::Status::Ok || status == Reporter::Status::Connecting;
     m_problem->setVisible(!fine);
     m_problem->setText(status == Reporter::Status::NotSetUp ? "Set up Earshot…"
-                       : status == Reporter::Status::BadToken ? "Device token not accepted…"
+                       : status == Reporter::Status::BadToken ? "This computer is no longer connected…"
                                                               : "Offline, trying again soon…");
     m_spotify->setVisible(m_agent.reporter().spotifyNeedsReconnect());
     {
@@ -76,19 +88,29 @@ void Tray::refresh()
         m_pause->setChecked(paused);
     }
     m_hide->setEnabled(song && !hidden);
+    m_copy->setEnabled(m_agent.settings().isConfigured());
     m_icon.setIcon(trayIcon(!paused && fine));
     m_icon.setToolTip(paused ? "Earshot: sharing paused" : "Earshot: " + text);
 }
 
 void Tray::openSettings()
 {
+    if (!m_agent.settings().isConfigured()) return openSetup();
     if (!m_settings) {
         m_settings = new SettingsDialog(m_agent);
         m_settings->setAttribute(Qt::WA_DeleteOnClose);
+        connect(m_settings, &SettingsDialog::setupWanted, this, &Tray::openSetup);
     }
-    m_settings->show();
-    m_settings->raise();
-    m_settings->activateWindow();
+    bringUp(m_settings);
+}
+
+void Tray::openSetup()
+{
+    if (!m_setup) {
+        m_setup = new SetupDialog(m_agent);
+        m_setup->setAttribute(Qt::WA_DeleteOnClose);
+    }
+    bringUp(m_setup);
 }
 
 void Tray::ask(const QString &appId, const QString &name)

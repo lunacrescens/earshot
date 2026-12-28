@@ -46,6 +46,11 @@ void Settings::setConnection(const QString &server, const QString &token)
     save();
 }
 
+QString Settings::embedCode() const
+{
+    return QString("<script src=\"%1/widget.js\" defer></script>\n<now-playing></now-playing>").arg(server());
+}
+
 bool Settings::sharingPaused() const { return m_store.value("paused", false).toBool(); }
 
 void Settings::setSharingPaused(bool paused)

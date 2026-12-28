@@ -1,11 +1,15 @@
 #!/bin/sh
 # Builds a universal, ad-hoc signed Earshot.dmg.
+# Needs Node.js, and `npm ci` once in server/.
 #   QT_DIR=/path/to/Qt/6.8.3/macos agent/packaging/macos.sh
 set -eu
 cd "$(dirname "$0")/.."
 : "${QT_DIR:?Set QT_DIR to the Qt folder that contains bin/macdeployqt}"
 BUILD=build-macos
 APP="$BUILD/Earshot.app"
+
+# The app carries the server, so never package an old one.
+(cd ../server && npm run --silent bundle)
 
 # Start from an empty bundle. CMake writes Info.plist while configuring, so
 # this has to come first.

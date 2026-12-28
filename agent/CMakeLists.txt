@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Earshot VERSION 0.1.0 LANGUAGES CXX)
+project(Earshot VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,7 +22,9 @@ add_library(earshot_core STATIC
   src/core/apps.cpp src/core/apps.h
   src/core/artwork.cpp src/core/artwork.h
   src/core/media.h
+  src/core/pairing.cpp src/core/pairing.h
   src/core/reporter.cpp src/core/reporter.h
+  src/core/server_creator.cpp src/core/server_creator.h
   src/core/settings.cpp src/core/settings.h
   src/core/source.h
   src/core/tracker.cpp src/core/tracker.h
@@ -31,6 +33,16 @@ add_library(earshot_core STATIC
 target_include_directories(earshot_core PUBLIC src)
 target_link_libraries(earshot_core PUBLIC Qt6::Core Qt6::Gui Qt6::Network)
 target_compile_definitions(earshot_core PUBLIC QT_NO_CAST_FROM_BYTEARRAY)
+
+# The app carries the server, so that it can create one for its user.
+set(EARSHOT_SERVER ${CMAKE_CURRENT_SOURCE_DIR}/../server/dist)
+foreach(FILE index.js metadata.json widget.js)
+  if(NOT EXISTS ${EARSHOT_SERVER}/${FILE})
+    message(FATAL_ERROR "server/dist/${FILE} is missing. Run this first: cd server && npm ci && npm run bundle")
+  endif()
+  list(APPEND EARSHOT_SERVER_FILES ${EARSHOT_SERVER}/${FILE})
+endforeach()
+qt_add_resources(earshot_core server PREFIX /server BASE ${EARSHOT_SERVER} FILES ${EARSHOT_SERVER_FILES})
 
 if(APPLE)
   enable_language(OBJCXX)
@@ -58,6 +70,7 @@ qt_add_executable(earshot
   src/main.cpp
   src/ui/icons.cpp src/ui/icons.h
   src/ui/settings_dialog.cpp src/ui/settings_dialog.h
+  src/ui/setup_dialog.cpp src/ui/setup_dialog.h
   src/ui/tray.cpp src/ui/tray.h)
 target_link_libraries(earshot PRIVATE earshot_core Qt6::Widgets)
 target_compile_definitions(earshot PRIVATE EARSHOT_VERSION="${PROJECT_VERSION}")

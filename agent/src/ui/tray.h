@@ -7,6 +7,7 @@
 #include <QSystemTrayIcon>
 
 class SettingsDialog;
+class SetupDialog;
 
 class Tray : public QObject {
     Q_OBJECT
@@ -14,6 +15,7 @@ public:
     explicit Tray(Agent &agent, QObject *parent = nullptr);
     void show();
     void openSettings();
+    void openSetup();
 
 private:
     void refresh();
@@ -27,5 +29,7 @@ private:
     QAction *m_spotify;
     QAction *m_pause;
     QAction *m_hide;
+    QAction *m_copy;
     QPointer<SettingsDialog> m_settings;
+    QPointer<SetupDialog> m_setup;
 };

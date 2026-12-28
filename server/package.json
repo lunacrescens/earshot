@@ -5,10 +5,12 @@
   "scripts": {
     "dev": "wrangler dev --port 8787",
     "fake": "node scripts/fake-updates.mjs",
+    "fake-cloudflare": "node scripts/fake-cloudflare.mjs",
     "smoke": "node scripts/smoke.mjs",
     "test": "vitest run",
     "types": "wrangler types --env-file .dev.vars.example",
     "typecheck": "npm run types && tsc --noEmit",
+    "bundle": "node scripts/bundle.mjs",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {

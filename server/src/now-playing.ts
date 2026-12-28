@@ -333,6 +333,16 @@ export class NowPlaying extends DurableObject<Env> {
     return token;
   }
 
+  /** For a token the agent made itself, so the token never has to be copied. */
+  approveDevice(name: string, tokenHash: string): void {
+    this.sql.exec(
+      "INSERT OR IGNORE INTO devices (name, token_hash, created_at) VALUES (?, ?, ?)",
+      cleanText(name, 60) || "Unnamed computer",
+      tokenHash,
+      this.clock(),
+    );
+  }
+
   async removeDevice(id: number): Promise<void> {
     this.sql.exec("DELETE FROM devices WHERE id = ?", id);
     this.sql.exec("DELETE FROM sources WHERE source = ?", `device:${id}`);

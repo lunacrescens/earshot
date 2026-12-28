@@ -25,6 +25,9 @@ public:
     void setConnection(const QString &server, const QString &token);
     bool isConfigured() const { return !server().isEmpty() && !token().isEmpty(); }
 
+    /// The HTML that puts the box on a website.
+    QString embedCode() const;
+
     bool sharingPaused() const;
     void setSharingPaused(bool paused);
     bool lookUpArtwork() const;

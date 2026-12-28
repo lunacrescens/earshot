@@ -1,6 +1,6 @@
 import { NowPlaying, type Reply } from "./now-playing";
-import { cardSvg, loginPage, overlayHtml, setupPage } from "./pages";
-import { HASH, MAX_ART_BYTES } from "./track";
+import { cardSvg, loginPage, overlayHtml, type Pairing, setupPage } from "./pages";
+import { cleanText, HASH, MAX_ART_BYTES } from "./track";
 
 export { NowPlaying };
 
@@ -110,7 +110,7 @@ async function route(request: Request, url: URL, env: Env, stub: Stub): Promise<
     });
   }
   if (path === "/setup" || path.startsWith("/setup/")) return setup(request, url, env, stub);
-  if (path === "/" && isRead) return new Response("Earshot is running. Open /setup to add a computer.\n");
+  if (path === "/" && isRead) return new Response("Earshot is running. To connect a computer, open the Earshot app on it.\n");
   return json(404, { error: "not found" });
 }
 
@@ -119,7 +119,7 @@ async function route(request: Request, url: URL, env: Env, stub: Stub): Promise<
 async function setup(request: Request, url: URL, env: Env, stub: Stub): Promise<Response> {
   const admin = env.ADMIN_TOKEN ?? "";
   if (admin.length < 16) {
-    return html(503, loginPage("Set the ADMIN_TOKEN secret to at least 16 characters, then reload."));
+    return html(503, loginPage({ message: "Set the ADMIN_TOKEN secret to at least 16 characters, then reload." }));
   }
   const post = request.method === "POST";
   if (!post && request.method !== "GET") return notAllowed("GET, POST");
@@ -127,26 +127,28 @@ async function setup(request: Request, url: URL, env: Env, stub: Stub): Promise<
 
   // Scripts can add a computer with the admin token as a bearer token.
   if (post && path === "/setup/devices" && request.headers.has("authorization")) {
-    if (!(await same(bearer(request), admin))) return json(401, { error: "wrong admin token" });
+    if (!(await same(bearer(request), admin))) return json(401, { error: "wrong setup password" });
     const body = (await readJson(request)) as { name?: string } | undefined;
     return json(201, { token: await stub.addDevice(String(body?.name ?? "")) });
   }
 
   // Browsers always send Origin with a POST. This stops other sites from posting here.
-  if (post && request.headers.get("origin") !== url.origin) return html(403, loginPage("Wrong origin."));
+  if (post && request.headers.get("origin") !== url.origin) return html(403, loginPage({ message: "Wrong origin." }));
   const form = post ? await readForm(request) : new URLSearchParams();
+  // Earshot opens /setup?pair=…&name=… to connect the computer it runs on.
+  const pairing = readPairing(post ? form : url.searchParams);
 
   if (post && path === "/setup/login") {
     if (!(await same(form.get("token") ?? "", admin))) {
-      return html(401, loginPage("That admin token is not right."));
+      return html(401, loginPage({ message: "That password is not right.", pairing }));
     }
     const expires = Date.now() + SESSION_MS;
     const secure = url.protocol === "https:" ? "; Secure" : "";
-    return redirect("/setup", {
+    return redirect(pairing ? `/setup?${new URLSearchParams({ ...pairing })}` : "/setup", {
       "set-cookie": `${COOKIE}=${expires}.${await sign(admin, `setup:${expires}`)}; Path=/setup; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MS / 1000}${secure}`,
     });
   }
-  if (!(await hasSession(request, admin))) return html(post ? 401 : 200, loginPage());
+  if (!(await hasSession(request, admin))) return html(post ? 401 : 200, loginPage({ pairing }));
 
   const show = async (extra: Partial<Parameters<typeof setupPage>[0]> = {}) =>
     html(200, setupPage({
@@ -156,7 +158,12 @@ async function setup(request: Request, url: URL, env: Env, stub: Stub): Promise<
       ...extra,
     }));
 
-  if (path === "/setup" && !post) return show();
+  if (path === "/setup" && !post) return show({ pairing });
+  if (path === "/setup/devices/approve" && post) {
+    if (!pairing) return show({ message: "That link is not complete. Start again in Earshot." });
+    await stub.approveDevice(pairing.name, pairing.pair);
+    return show({ message: `${pairing.name || "Your computer"} is connected. You can close this page and go back to Earshot.` });
+  }
   if (path === "/setup/devices" && post) {
     const name = form.get("name") ?? "";
     return show({ newDevice: { name, token: await stub.addDevice(name) } });
@@ -181,7 +188,13 @@ async function setup(request: Request, url: URL, env: Env, stub: Stub): Promise<
     await stub.spotifyDisconnect();
     return redirect("/setup");
   }
-  return html(404, loginPage("Page not found."));
+  return html(404, loginPage({ message: "Page not found." }));
+}
+
+/** `pair` is the SHA-256 of a token that so far only the agent knows. */
+function readPairing(params: URLSearchParams): Pairing | undefined {
+  const pair = params.get("pair") ?? "";
+  return HASH.test(pair) ? { pair, name: cleanText(params.get("name"), 60) } : undefined;
 }
 
 async function hasSession(request: Request, admin: string): Promise<boolean> {

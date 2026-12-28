@@ -1,51 +1,13 @@
 #include "core/reporter.h"
 
+#include "fake_server.h"
+
 #include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QSignalSpy>
-#include <QTcpServer>
-#include <QTcpSocket>
 #include <QTest>
 
 namespace {
-/// Just enough HTTP to stand in for the Worker.
-class FakeServer : public QTcpServer {
-public:
-    struct Request {
-        QByteArray line;
-        QByteArray body;
-        QByteArray head;
-        QJsonObject json() const { return QJsonDocument::fromJson(body).object(); }
-    };
-    QList<Request> requests;
-    QByteArray status = "200 OK";
-    QByteArray reply = R"({"ok":true})";
-
-    FakeServer()
-    {
-        listen(QHostAddress::LocalHost);
-        connect(this, &QTcpServer::newConnection, this, [this] {
-            QTcpSocket *socket = nextPendingConnection();
-            connect(socket, &QTcpSocket::readyRead, this, [this, socket] {
-                QByteArray data = socket->property("data").toByteArray() + socket->readAll();
-                socket->setProperty("data", data);
-                const auto end = data.indexOf("\r\n\r\n");
-                if (end < 0) return;
-                const QByteArray head = data.left(end);
-                qsizetype length = 0;
-                for (const QByteArray &line : head.split('\n'))
-                    if (line.toLower().startsWith("content-length:")) length = line.mid(15).trimmed().toInt();
-                if (data.size() < end + 4 + length) return;
-                requests.append({head.left(head.indexOf(" HTTP")), data.mid(end + 4), head});
-                socket->write("HTTP/1.1 " + status + "\r\nConnection: close\r\nContent-Length: "
-                              + QByteArray::number(reply.size()) + "\r\n\r\n" + reply);
-                socket->disconnectFromHost();
-            });
-        });
-    }
-    QUrl url() const { return QUrl(QString("http://127.0.0.1:%1").arg(serverPort())); }
-};
-
 Report report(const QString &title, bool playing = true)
 {
     Report report;

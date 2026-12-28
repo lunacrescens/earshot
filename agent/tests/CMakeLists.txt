@@ -9,6 +9,14 @@ endfunction()
 earshot_test(tracker_test)
 earshot_test(core_test)
 earshot_test(reporter_test)
+earshot_test(setup_test)
+earshot_test(setup_dialog_test)
+target_sources(setup_dialog_test PRIVATE
+  ../src/ui/settings_dialog.cpp ../src/ui/settings_dialog.h
+  ../src/ui/setup_dialog.cpp ../src/ui/setup_dialog.h)
+target_link_libraries(setup_dialog_test PRIVATE Qt6::Widgets)
+# Build machines have no screen.
+set_tests_properties(setup_dialog_test PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 if(APPLE)
   earshot_test(mac_test)
 elseif(UNIX)
