@@ -151,5 +151,7 @@ jobs:
     steps:
       - run: gh run download ${{ github.run_id }} --dir dist
       - run: |
+          # Publishing a draft made by hand creates its tag, which leads here.
+          if gh release view "$GITHUB_REF_NAME"; then exit 0; fi
           cd dist
           gh release create "$GITHUB_REF_NAME" --draft --title "Earshot $GITHUB_REF_NAME" --generate-notes */*
