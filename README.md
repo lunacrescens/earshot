@@ -116,8 +116,9 @@ Earshot fills in your own address. **Copy website code** in its menu copies it a
 This replaces the old Last.fm script and the elements it filled in
 (`#lastPlayedText` and `#listening`). `history="5"` adds a list of recent songs.
 
-The widget uses Roboto if your page loads it, and a system font otherwise.
-Change the look with CSS:
+The box has no background and uses your page's text color, so it fits in
+anywhere. It uses Roboto if your page loads it, and a system font otherwise. To
+change the look, set any of these in your CSS. For example, white on purple:
 
 ```css
 now-playing {
@@ -130,8 +131,8 @@ now-playing {
   --np-radius: 0;
   --np-art-size: 64px;
   --np-art-border: 1px solid #000;
-  --np-progress: #fff;
-  --np-progress-track: rgb(255 255 255 / .28);
+  --np-progress: #fff;                           /* default: the text color */
+  --np-progress-track: rgb(255 255 255 / .28);   /* default: the same, faint */
 }
 ```
 
@@ -139,10 +140,11 @@ If your site sends a Content-Security-Policy, allow your Worker in `script-src`,
 `img-src` and `connect-src` (for the last one, both `https://` and `wss://`).
 
 **OBS:** add a browser source with `https://YOUR-WORKER/overlay` (add
-`?history=3` for recent songs). For a see-through box, set the source's custom
-CSS to `now-playing { --np-background: transparent; }`.
+`?history=3` for recent songs). The box is see-through. For white text, add
+`now-playing { --np-color: #fff; }` to the source's custom CSS.
 
-**GitHub profile:** `![Listening to](https://YOUR-WORKER/card.svg)`
+**GitHub profile:** `![Listening to](https://YOUR-WORKER/card.svg)`. It is
+see-through too, with grey text that reads on light and dark pages.
 
 ## Spotify on phones and speakers (optional)
 

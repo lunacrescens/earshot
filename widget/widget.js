@@ -7,6 +7,8 @@
  *    history="5"    also list up to 10 recent songs
  *    server="URL"   use another server than the one this script came from
  *
+ *  The box has no background and takes its text color from your page.
+ *
  *  CSS custom properties: --np-background, --np-color, --np-font, --np-width,
  *  --np-min-height, --np-padding, --np-radius, --np-art-size, --np-art-border,
  *  --np-progress, --np-progress-track
@@ -29,14 +31,15 @@
     .box {
       box-sizing: border-box; position: relative; overflow: hidden;
       min-height: var(--np-min-height, 214px); padding: var(--np-padding, 15px 16px 18px);
-      background: var(--np-background, #3e02c7); color: var(--np-color, #fff);
+      background: var(--np-background, transparent); color: var(--np-color, inherit);
       border-radius: var(--np-radius, 0);
       font: 16px/19px var(--np-font, Roboto, system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif);
       text-align: center; overflow-wrap: anywhere;
     }
     p { margin: 0; }
     .art {
-      display: block; box-sizing: border-box; object-fit: cover; background: #000;
+      display: block; box-sizing: border-box; object-fit: cover;
+      background: color-mix(in srgb, currentColor 15%, transparent);
       width: var(--np-art-size, 64px); height: var(--np-art-size, 64px);
       margin: 16px auto 23px; border: var(--np-art-border, 1px solid #000);
     }
@@ -50,12 +53,12 @@
     .ago { position: absolute; left: 0; right: 0; bottom: 3px; font-size: 11px; line-height: 13px; opacity: .8; }
     .progress {
       position: absolute; left: 16px; right: 16px; bottom: 8px; height: 2px; border-radius: 1px;
-      background: var(--np-progress-track, rgb(255 255 255 / .28)); overflow: hidden;
+      background: var(--np-progress-track, color-mix(in srgb, currentColor 28%, transparent)); overflow: hidden;
     }
     .bar { height: 100%; width: 100%; background: var(--np-progress, currentColor); transform-origin: left; }
     .none { display: grid; place-items: center; }
     .none p { opacity: .75; }
-    ol { list-style: none; margin: 18px 0 0; padding: 12px 0 0; border-top: 1px solid rgb(255 255 255 / .25); text-align: left; }
+    ol { list-style: none; margin: 18px 0 0; padding: 12px 0 0; border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent); text-align: left; }
     li { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; line-height: 16px; }
     li .art { flex: none; width: 32px; height: 32px; margin: 0; border-width: 1px; }
     li div { min-width: 0; flex: 1; }

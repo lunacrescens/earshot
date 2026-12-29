@@ -105,6 +105,13 @@ describe("public endpoints", () => {
     expect(svg).toContain("data:image/jpeg;base64,/9j/");
   });
 
+  it("leaves the background to the page it is on", async () => {
+    // Somebody else's site should not turn purple.
+    for (const path of ["/card.svg", "/overlay"]) {
+      expect(await (await call(path)).text()).not.toMatch(/3e02c7|2d0191/i);
+    }
+  });
+
   it("/overlay is transparent and ignores odd parameters", async () => {
     const body = await (await call('/overlay?history=3"><script>')).text();
     expect(body).toContain("background:transparent");

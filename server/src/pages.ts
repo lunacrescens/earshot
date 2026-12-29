@@ -30,21 +30,22 @@ function base64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+/** An image cannot know the page behind it. This grey reads on white and on black. */
+const INK = "#6e7781";
+
 export function cardSvg(state: PublicState, art: Uint8Array | null): string {
   const label = { playing: "Listening now:", last: "Last played:", none: "Earshot" }[state.state];
   const title = state.track?.title ?? "Nothing played yet";
   const artist = state.track?.artist ?? "";
   const cover = art
     ? `<image x="21" y="21" width="78" height="78" preserveAspectRatio="xMidYMid slice" href="data:image/jpeg;base64,${base64(art)}"/>`
-    : `<rect x="21" y="21" width="78" height="78" fill="#2d0191"/><text x="60" y="71" text-anchor="middle" font-size="32" fill="#fff" opacity=".6">♪</text>`;
+    : `<rect x="21" y="21" width="78" height="78" fill="${INK}" opacity=".2"/><text x="60" y="71" text-anchor="middle" font-size="32" fill="${INK}">♪</text>`;
   const summary = escape([label, title, artist && `by ${artist}`].filter(Boolean).join(" "));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="120" viewBox="0 0 400 120" role="img" aria-label="${summary}">
 <title>${summary}</title>
 <clipPath id="text"><rect x="118" y="0" width="268" height="120"/></clipPath>
-<rect width="400" height="120" rx="8" fill="#3e02c7"/>
-<rect x="20" y="20" width="80" height="80" fill="#000"/>
 ${cover}
-<g clip-path="url(#text)" fill="#fff" font-family="Roboto,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">
+<g clip-path="url(#text)" fill="${INK}" font-family="Roboto,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">
 <text x="118" y="41" font-size="14">${label}</text>
 <text x="118" y="67" font-size="18" font-weight="700">${escape(shorten(title, 28))}</text>
 <text x="118" y="91" font-size="15">${escape(shorten(artist, 34))}</text>
@@ -58,7 +59,7 @@ export function overlayHtml(history: number): string {
 <head>
 <meta charset="utf-8">
 <title>Now playing overlay</title>
-<style>html,body{margin:0;background:transparent}</style>
+<style>:root{color-scheme:light dark}html,body{margin:0;background:transparent}</style>
 <script src="/widget.js" defer></script>
 </head>
 <body><now-playing${history ? ` history="${history}"` : ""}></now-playing></body>
