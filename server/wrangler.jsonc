@@ -10,5 +10,7 @@
   },
   // The Workers Free plan only allows SQLite-backed Durable Objects.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["NowPlaying"] }],
+  // The app turns these extra addresses off too.
+  "preview_urls": false,
   "observability": { "enabled": true }
 }
